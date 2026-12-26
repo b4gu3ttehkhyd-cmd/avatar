@@ -2,13 +2,16 @@ import {
   AmbientLight,
   DirectionalLight,
   Group,
+  NoToneMapping,
   PerspectiveCamera,
   Scene,
+  SRGBColorSpace,
   WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { getLibraryApi } from './desktopMode';
+import { loadLibraryBlobUrl, parseLibraryUrl } from './userLibrary';
 
 // Rendered at 2x the 56px the picker displays, so the portrait stays sharp on
 // HiDPI screens without storing anything close to a full texture.
@@ -62,7 +65,22 @@ function runQueued(job) {
  * @returns {Promise<Blob>}
  */
 async function renderThumbnail(modelPath) {
-  const gltf = await loader.loadAsync(modelPath);
+  const libraryId = parseLibraryUrl(modelPath);
+  let tempBlobUrl = null;
+  let loadUrl = modelPath;
+  if (libraryId) {
+    tempBlobUrl = await loadLibraryBlobUrl(libraryId, 'model/gltf-binary');
+    if (!tempBlobUrl) throw new Error('Could not read library avatar.');
+    loadUrl = tempBlobUrl;
+  }
+
+  let gltf;
+  try {
+    gltf = await loader.loadAsync(loadUrl);
+  } finally {
+    if (tempBlobUrl) URL.revokeObjectURL(tempBlobUrl);
+  }
+
   const vrm = gltf.userData.vrm;
 
   if (!vrm) {
@@ -102,11 +120,13 @@ async function renderThumbnail(modelPath) {
       // guaranteed to still hold the frame when this is set.
       preserveDrawingBuffer: true,
     });
+    renderer.toneMapping = NoToneMapping;
+    renderer.outputColorSpace = SRGBColorSpace;
     renderer.setSize(THUMBNAIL_PX, THUMBNAIL_PX, false);
 
     const scene = new Scene();
-    scene.add(new AmbientLight(0xffffff, 0.7));
-    const key = new DirectionalLight(0xffffff, 0.7);
+    scene.add(new AmbientLight(0xffffff, 0.35 * Math.PI));
+    const key = new DirectionalLight(0xffffff, Math.PI);
     key.position.set(1, 2, 2);
     scene.add(key);
     scene.add(framing);

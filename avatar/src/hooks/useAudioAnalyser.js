@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 const SPEAKING_THRESHOLD = 0.012;
 const SILENCE_HOLD_MS = 180;
@@ -38,14 +38,14 @@ function measureLevel(analyser, buffer) {
  * @param {number} sensitivity
  */
 export function useAudioAnalyser(enabled, sensitivity = 1) {
-  const [level, setLevel] = useState(0);
-  const [speaking, setSpeaking] = useState(false);
   const rafRef = useRef(null);
   const analyserRef = useRef(null);
   const bufferRef = useRef(null);
   const lastSpeechRef = useRef(0);
-  // Always current RMS for chrome that must not depend on React (live dot).
+  // Always-current RMS & speaking flag read inside useFrame / LiveDot / voice
+  // activity without triggering 60 Hz React re-renders.
   const levelRef = useRef(0);
+  const speakingRef = useRef(false);
 
   const attach = useCallback((sourceNode, audioContext, options = {}) => {
     if (!sourceNode || !audioContext) return;
@@ -58,8 +58,7 @@ export function useAudioAnalyser(enabled, sensitivity = 1) {
     analyserRef.current = null;
     bufferRef.current = null;
     levelRef.current = 0;
-    setLevel(0);
-    setSpeaking(false);
+    speakingRef.current = false;
   }, []);
 
   useEffect(() => {
@@ -75,13 +74,12 @@ export function useAudioAnalyser(enabled, sensitivity = 1) {
       if (analyser && buffer) {
         const nextLevel = Math.min(1, measureLevel(analyser, buffer) * sensitivity);
         levelRef.current = nextLevel;
-        setLevel(nextLevel);
         const now = performance.now();
         if (nextLevel > SPEAKING_THRESHOLD) {
           lastSpeechRef.current = now;
-          setSpeaking(true);
+          speakingRef.current = true;
         } else if (now - lastSpeechRef.current > SILENCE_HOLD_MS) {
-          setSpeaking(false);
+          speakingRef.current = false;
         }
       }
       rafRef.current = requestAnimationFrame(tick);
@@ -93,5 +91,5 @@ export function useAudioAnalyser(enabled, sensitivity = 1) {
     };
   }, [detach, enabled, sensitivity]);
 
-  return { attach, detach, level, levelRef, speaking };
+  return { attach, detach, levelRef, speakingRef };
 }

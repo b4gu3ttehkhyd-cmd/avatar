@@ -945,6 +945,7 @@ ipcMain.handle('vroid:set-credentials', (event, clientId, clientSecret) => {
   // A new OAuth app means any existing session belongs to the old one.
   vroidHubAuth?.disconnect();
   configureVroidHub(clientId.trim(), clientSecret.trim());
+  void ensureVroidOauthServer();
   broadcastVroidHubStatus();
   return vroidHubStatus();
 });
@@ -959,11 +960,12 @@ ipcMain.handle('vroid:clear-credentials', (event) => {
   return vroidHubStatus();
 });
 
-ipcMain.handle('vroid:connect', (event) => {
+ipcMain.handle('vroid:connect', async (event) => {
   assertTrustedVroidSender(event);
   if (!vroidHubAuth) {
     throw new Error('VRoid Hub is not configured. Add your VRoid Hub app credentials in Settings first.');
   }
+  await ensureVroidOauthServer();
   void shell.openExternal(vroidHubAuth.buildAuthorizeUrl());
   return vroidHubStatus();
 });
@@ -1016,6 +1018,27 @@ ipcMain.handle('vroid:select-character', async (event, characterId) => {
   }
 });
 
+// Encourage V8 to sweep unused renderer/main heap earlier instead of expanding
+// to 500+ MB on long-running desktop buddy sessions.
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=256');
+
+async function ensureVroidOauthServer() {
+  if (vroidOauthServer) return;
+  const server = createVroidOauthServer({
+    port: vroidOauthPort,
+    onOauthCallback: completeVroidHubLogin,
+  });
+  try {
+    const address = await server.listen();
+    vroidOauthServer = server;
+    if (address && typeof address === 'object') {
+      vroidOauthPort = address.port;
+    }
+  } catch {
+    vroidOauthServer = null;
+  }
+}
+
 app.whenReady().then(async () => {
   setupDisplayMediaHandler();
   configureThumbnailCache(app.getPath('userData'));
@@ -1040,27 +1063,8 @@ app.whenReady().then(async () => {
     });
     if (vroidCredentials) {
       configureVroidHub(vroidCredentials.clientId, vroidCredentials.clientSecret);
+      await ensureVroidOauthServer();
     }
-  }
-
-  vroidOauthServer = createVroidOauthServer({
-    port: vroidOauthPort,
-    // Always wired in, not gated on vroidHubAuth at creation time: the user
-    // can configure VRoid Hub credentials from Settings at any point after
-    // the server starts, and completeVroidHubLogin itself already rejects if
-    // vroidHubAuth still isn't set by the time a callback lands.
-    onOauthCallback: completeVroidHubLogin,
-  });
-  try {
-    const address = await vroidOauthServer.listen();
-    if (address && typeof address === 'object') {
-      vroidOauthPort = address.port;
-    }
-  } catch {
-    // A real OAuth flow can't complete without this server, but the rest of
-    // the app (avatar, voice, environments) works fine without it — the
-    // VRoid Hub Settings panel will simply show Connect failing.
-    vroidOauthServer = null;
   }
 });
 

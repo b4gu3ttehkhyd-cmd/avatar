@@ -9,11 +9,14 @@ import {
   configureAnimationAction,
   crossFadeAnimationActions,
 } from '../lib/vrmAnimationAction';
+import { loadLibraryBlobUrl, parseLibraryUrl } from '../lib/userLibrary';
 
 const DEFAULT_FADE = 0.65;
-// The cache keys on url, and a custom animations folder mints fresh blob urls on
-// every rescan — old keys can never be hit again, so the map needs a bound.
+// The cache keys on url, and a custom animations folder may rescan — keep bounded.
 const CACHE_LIMIT = 24;
+
+const vrmaLoader = new GLTFLoader();
+vrmaLoader.register((parser) => new VRMAnimationLoaderPlugin(parser));
 
 /**
  * @param {import('@pixiv/three-vrm').VRM | null} vrm
@@ -22,6 +25,7 @@ export function useVrmAnimation(vrm) {
   const mixer = useRef(null);
   const currentAction = useRef(null);
   const cache = useRef(new Map());
+  const clipCache = useRef(new Map());
   const requestGeneration = useRef(0);
   const fadeTimer = useRef(null);
 
@@ -30,10 +34,13 @@ export function useVrmAnimation(vrm) {
 
     const animationMixer = new THREE.AnimationMixer(vrm.scene);
     mixer.current = animationMixer;
+    const boundClips = clipCache.current;
 
     return () => {
       if (fadeTimer.current) clearTimeout(fadeTimer.current);
       animationMixer.stopAllAction();
+      animationMixer.uncacheRoot(vrm.scene);
+      boundClips.clear();
       mixer.current = null;
       currentAction.current = null;
     };
@@ -43,9 +50,22 @@ export function useVrmAnimation(vrm) {
     const cached = cache.current.get(url);
     if (cached) return cached;
 
-    const loader = new GLTFLoader();
-    loader.register((parser) => new VRMAnimationLoaderPlugin(parser));
-    const gltf = await loader.loadAsync(url);
+    const libraryId = parseLibraryUrl(url);
+    let tempBlobUrl = null;
+    let loadUrl = url;
+    if (libraryId) {
+      tempBlobUrl = await loadLibraryBlobUrl(libraryId, 'model/gltf-binary');
+      if (!tempBlobUrl) throw new Error(`Could not read library animation ${libraryId}`);
+      loadUrl = tempBlobUrl;
+    }
+
+    let gltf;
+    try {
+      gltf = await vrmaLoader.loadAsync(loadUrl);
+    } finally {
+      if (tempBlobUrl) URL.revokeObjectURL(tempBlobUrl);
+    }
+
     const animation = gltf.userData.vrmAnimations?.[0];
     if (!animation) throw new Error(`No VRM animation found in ${url}`);
 
@@ -54,6 +74,11 @@ export function useVrmAnimation(vrm) {
       const oldest = cache.current.keys().next().value;
       if (oldest === undefined) break;
       cache.current.delete(oldest);
+      const oldClip = clipCache.current.get(oldest);
+      if (oldClip) {
+        mixer.current?.uncacheClip(oldClip);
+        clipCache.current.delete(oldest);
+      }
     }
     cache.current.set(url, animation);
     return animation;
@@ -92,7 +117,13 @@ export function useVrmAnimation(vrm) {
         const animation = await loadAnimation(url);
         if (generation !== requestGeneration.current || !mixer.current) return;
 
-        const action = mixer.current.clipAction(createVRMAnimationClip(animation, vrm));
+        let clip = clipCache.current.get(url);
+        if (!clip) {
+          clip = createVRMAnimationClip(animation, vrm);
+          clipCache.current.set(url, clip);
+        }
+
+        const action = mixer.current.clipAction(clip);
         action.reset();
         configureAnimationAction(action, playback);
 

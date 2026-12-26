@@ -18,7 +18,7 @@ export function useAudioSource(sourceId, audioFile = null, options = {}) {
   const audioElementRef = useRef(null);
   const enabled = sourceId !== 'none';
 
-  const { attach, detach, level, levelRef, speaking } = useAudioAnalyser(enabled, sensitivity);
+  const { attach, detach, levelRef, speakingRef } = useAudioAnalyser(enabled, sensitivity);
 
   const cleanup = useCallback(async () => {
     detach();
@@ -151,9 +151,8 @@ export function useAudioSource(sourceId, audioFile = null, options = {}) {
   }, [cleanup, start]);
 
   return {
-    level,
     levelRef,
-    speaking,
+    speakingRef,
     status,
     error,
     restart: start,

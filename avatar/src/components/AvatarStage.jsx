@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
+import { NoToneMapping, SRGBColorSpace } from 'three';
 import {
   animationCatalog as bundledAnimations,
   defaultAnimationId,
@@ -24,6 +25,7 @@ import {
 } from '../config/avatars';
 import { createDefaultAgentBus } from '../config/agentBus';
 import { defaultAvatar, defaultCamera, defaultLight, STAGE } from '../config/defaults';
+import { createDefaultVoiceActivity } from '../config/voiceActivity';
 import { defaultWindowScale, normalizeWindowScale } from '../config/windowScale';
 import {
   createDefaultDirectories,
@@ -34,6 +36,7 @@ import {
 import { useAudioSource } from '../hooks/useAudioSource';
 import { useAgentBus } from '../hooks/useAgentBus';
 import { useStageCommands } from '../hooks/useStageCommands';
+import { useVoiceActivityAnimation } from '../hooks/useVoiceActivityAnimation';
 import { getDesktopApi, getLibraryApi, isDesktopMode } from '../lib/desktopMode';
 import { isPlayableOnce } from '../lib/stageCommands';
 import {
@@ -60,6 +63,7 @@ import { CameraPanel } from './panels/CameraPanel';
 import { DesktopPanel } from './panels/DesktopPanel';
 import { AgentBusPanel } from './panels/AgentBusPanel';
 import { DirectoriesPanel } from './panels/DirectoriesPanel';
+import { VoiceActivityPanel } from './panels/VoiceActivityPanel';
 import { VroidHubPanel } from './panels/VroidHubPanel';
 // Motion Deck (#24). Held here only because it is persisted with the rest of
 // the settings; everything else about it is in src/motion-deck/.
@@ -111,6 +115,7 @@ export function AvatarStage() {
   const [directories, setDirectories] = useState(createDefaultDirectories);
   const [agentBus, setAgentBus] = useState(createDefaultAgentBus);
   const [motionDeck, setMotionDeck] = useState(createEmptyDeck);
+  const [voiceActivity, setVoiceActivity] = useState(createDefaultVoiceActivity);
   const [libraryAvatars, setLibraryAvatars] = useState([]);
   const [libraryAnimations, setLibraryAnimations] = useState([]);
   const [libraryEnvironments, setLibraryEnvironments] = useState([]);
@@ -129,7 +134,7 @@ export function AvatarStage() {
 
   const desktopApi = getDesktopApi();
 
-  const { level, levelRef, speaking, status: audioStatus, error: audioError, restart } = useAudioSource(
+  const { levelRef, speakingRef, status: audioStatus, error: audioError, restart } = useAudioSource(
     audioSourceId,
     audioFile,
     { windowSourceId, sensitivity: lipSyncSensitivity },
@@ -156,6 +161,8 @@ export function AvatarStage() {
       intensity: settings.light.intensity,
       color: settings.light.color,
       position: [...settings.light.position],
+      brightness: settings.light.brightness ?? defaultLight.brightness,
+      saturation: settings.light.saturation ?? defaultLight.saturation,
     });
     setAvatar({
       position: [...settings.avatarTransform.position],
@@ -171,6 +178,7 @@ export function AvatarStage() {
     setDirectories(settings.directories ?? createDefaultDirectories());
     setAgentBus(settings.agentBus ?? createDefaultAgentBus());
     setMotionDeck(settings.motionDeck ?? createEmptyDeck());
+    setVoiceActivity(settings.voiceActivity ?? createDefaultVoiceActivity());
   }, []);
 
   useEffect(() => {
@@ -257,6 +265,7 @@ export function AvatarStage() {
         directories,
         motionDeck,
         agentBus,
+        voiceActivity,
       });
       void saveUserSettings(snapshot);
     }, SAVE_DEBOUNCE_MS);
@@ -280,6 +289,7 @@ export function AvatarStage() {
     directories,
     motionDeck,
     agentBus,
+    voiceActivity,
   ]);
 
   useEffect(() => {
@@ -334,6 +344,14 @@ export function AvatarStage() {
   // Replace, not additive: in custom mode the bundled Default sequence and VRMA
   // pack are unreachable, so the folder is the whole catalog.
   const animationCatalog = customAnimationMode ? libraryAnimations : bundledAnimations;
+  const { voiceState, effectiveAnimationId } = useVoiceActivityAnimation({
+    settings: voiceActivity,
+    lipSyncEnabled,
+    levelRef,
+    animationCatalog,
+    fallbackAnimationId: animationId,
+    overlayActive: Boolean(motionOverlay),
+  });
   const appearanceCustomEnvironments =
     desktopMode && directories.environments.mode === 'custom' && Boolean(directories.environments.path)
       ? libraryEnvironments
@@ -384,6 +402,7 @@ export function AvatarStage() {
         animations: animationCatalog.map((entry) => ({
           id: entry.id,
           label: entry.label,
+          ...(entry.fileName ? { fileName: entry.fileName } : {}),
           playableOnce: isPlayableOnce(entry),
         })),
         avatars: avatarIds.map((id) => ({ id })),
@@ -397,7 +416,8 @@ export function AvatarStage() {
         })),
         // So an agent can toggle rather than only set.
         current: {
-          animationId,
+          animationId: effectiveAnimationId,
+          voiceState: voiceActivity.enabled ? voiceState : null,
           overlay: motionOverlay ? { animationId: motionOverlay.animationId } : null,
           avatarId: selectedAvatarId,
           environment: selectedBg,
@@ -410,7 +430,9 @@ export function AvatarStage() {
       animationCatalog,
       avatarIds,
       appearanceCustomEnvironments,
-      animationId,
+      effectiveAnimationId,
+      voiceActivity.enabled,
+      voiceState,
       motionOverlay,
       selectedAvatarId,
       selectedBg,
@@ -1015,27 +1037,46 @@ export function AvatarStage() {
           liveDotLevelRef={levelRef}
         >
           <Canvas
+            flat
+            dpr={[1, 1.5]}
             camera={{ position: camera.position, fov: camera.fov }}
             className="avatar-canvas"
-            gl={{ alpha: true, antialias: true }}
-            style={{ visibility: avatarReady ? 'visible' : 'hidden' }}
+            gl={{
+              alpha: true,
+              antialias: true,
+              stencil: false,
+              toneMapping: NoToneMapping,
+              outputColorSpace: SRGBColorSpace,
+            }}
+            style={{
+              visibility: avatarReady ? 'visible' : 'hidden',
+              ...((light.brightness ?? 1) !== 1 || (light.saturation ?? 1) !== 1
+                ? {
+                    filter: `brightness(${light.brightness ?? 1}) saturate(${light.saturation ?? 1})`,
+                  }
+                : {}),
+            }}
           >
             <CameraController cameraState={camera} />
-            <ambientLight intensity={light.intensity} />
-            <directionalLight position={light.position} intensity={light.intensity} color={light.color} />
+            <ambientLight intensity={light.intensity * 0.35 * Math.PI} />
+            <directionalLight
+              position={light.position}
+              intensity={light.intensity * Math.PI}
+              color={light.color}
+            />
             <VrmAvatar
               modelPath={modelPath}
-              animationId={animationId}
+              animationId={effectiveAnimationId}
               animationCatalog={animationCatalog}
               animationRequest={animationRequest}
               motionOverlay={motionOverlay}
               onMotionOverlayEnd={handleMotionOverlayEnd}
               avatarPosition={avatar.position}
               avatarRotation={avatar.rotation}
-              audioLevel={level}
+              audioLevelRef={levelRef}
               lipSyncEnabled={lipSyncEnabled}
               lipSyncMouthStrength={lipSyncMouthStrength}
-              speaking={speaking}
+              speakingRef={speakingRef}
               onLoaded={handleAvatarLoaded}
             />
           </Canvas>
@@ -1128,6 +1169,14 @@ export function AvatarStage() {
                   />
                 </>
               )}
+              <Divider />
+              <p className="settings-section-title">Voice activity</p>
+              <VoiceActivityPanel
+                settings={voiceActivity}
+                voiceState={voiceState}
+                animationCatalog={animationCatalog}
+                onChange={setVoiceActivity}
+              />
               <Divider />
               <p className="settings-section-title">Animation hotkeys</p>
               <MotionDeckPanel {...motionDeckState} animationCatalog={animationCatalog} />
