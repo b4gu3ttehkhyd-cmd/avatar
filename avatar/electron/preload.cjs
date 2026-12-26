@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('voxDesktop', {
   getAlwaysOnTop: () => ipcRenderer.invoke('window:get-always-on-top'),
   setOverlayMode: (enabled) => ipcRenderer.invoke('window:set-overlay-mode', enabled),
   getOverlayMode: () => ipcRenderer.invoke('window:get-overlay-mode'),
+  setIgnoreMouseEvents: (ignore) => ipcRenderer.send('window:set-ignore-mouse-events', Boolean(ignore)),
   closeWindow: () => ipcRenderer.invoke('window:close'),
   notifyReady: () => ipcRenderer.invoke('window:avatar-ready'),
   getWindowScale: () => ipcRenderer.invoke('window:get-scale'),

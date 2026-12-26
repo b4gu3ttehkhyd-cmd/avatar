@@ -86,6 +86,7 @@ export function AvatarStage() {
   const [avatar, setAvatar] = useState({ ...defaultAvatar });
   const [avatarReady, setAvatarReady] = useState(false);
   const [overlayMode, setOverlayMode] = useState(true);
+  const [clickThrough, setClickThrough] = useState(true);
   const hoverAreaRef = useRef(null);
   const [openAccordion, setOpenAccordion] = useState('avatars');
   const [openPanel, setOpenPanel] = useState(null);
@@ -330,6 +331,60 @@ export function AvatarStage() {
     window.addEventListener('blur', handleBlur);
     return () => window.removeEventListener('blur', handleBlur);
   }, []);
+
+  useEffect(() => {
+    if (!desktopMode) return undefined;
+
+    const active = overlayMode && clickThrough;
+    document.documentElement.classList.toggle('vox-desktop-click-through', active);
+
+    if (!active) {
+      desktopApi?.setIgnoreMouseEvents?.(false);
+      return undefined;
+    }
+
+    // Keep menus and drawers reliably clickable (and let outside clicks close them).
+    if (commandMenuOpen || scaleMenuOpen || Boolean(openPanel)) {
+      desktopApi?.setIgnoreMouseEvents?.(false);
+      return undefined;
+    }
+
+    const INTERACTIVE_SELECTOR =
+      '.avatar-glass-bar, .avatar-command-menu, .avatar-window-scale-menu, .glass-drawer, .panel-select-menu__list';
+
+    let ignored = true;
+    desktopApi?.setIgnoreMouseEvents?.(true);
+
+    const setIgnored = (next) => {
+      if (next === ignored) return;
+      ignored = next;
+      desktopApi?.setIgnoreMouseEvents?.(next);
+    };
+
+    const handleMouseMove = (event) => {
+      const hit = document.elementFromPoint(event.clientX, event.clientY);
+      const overUi = Boolean(hit instanceof Element && hit.closest(INTERACTIVE_SELECTOR));
+      setIgnored(!overUi);
+    };
+
+    const handleMouseLeave = (event) => {
+      if (event.buttons === 0) setIgnored(true);
+    };
+
+    const handleWindowBlur = () => {
+      setIgnored(true);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove, { passive: true });
+    document.documentElement.addEventListener('mouseleave', handleMouseLeave);
+    window.addEventListener('blur', handleWindowBlur);
+
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      document.documentElement.removeEventListener('mouseleave', handleMouseLeave);
+      window.removeEventListener('blur', handleWindowBlur);
+    };
+  }, [overlayMode, clickThrough, commandMenuOpen, scaleMenuOpen, openPanel, desktopApi]);
 
   const handleAvatarLoaded = useCallback(() => {
     setAvatarReady(true);
@@ -1154,7 +1209,12 @@ export function AvatarStage() {
           {openPanel === 'settings' && (
             <div ref={panelRef}>
               {desktopMode && (
-                <DesktopPanel overlayMode={overlayMode} onOverlayModeToggle={handleOverlayModeToggle} />
+                <DesktopPanel
+                  overlayMode={overlayMode}
+                  onOverlayModeToggle={handleOverlayModeToggle}
+                  clickThrough={clickThrough}
+                  onClickThroughToggle={() => setClickThrough((current) => !current)}
+                />
               )}
               {desktopMode && (
                 <>
