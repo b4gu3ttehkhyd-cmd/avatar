@@ -16,9 +16,11 @@ export const defaultCamera = {
 };
 
 export const defaultLight = {
-  intensity: 0.7,
+  intensity: 1.0,
   color: '#ffffff',
   position: [1, 2, 2],
+  brightness: 1.0,
+  saturation: 1.0,
 };
 
 export const defaultAvatar = {

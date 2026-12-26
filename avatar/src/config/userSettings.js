@@ -6,6 +6,7 @@ import { defaultAvatar, defaultCamera, defaultLight } from './defaults';
 import { defaultColor, normalizeEnvironmentSelection } from './environmentSelection';
 import { defaultWindowScale, normalizeWindowScale } from './windowScale';
 import { createEmptyDeck, normalizeMotionDeck } from '../motion-deck/motionDeck';
+import { createDefaultVoiceActivity, normalizeVoiceActivity } from './voiceActivity';
 import {
   defaultLipSyncMouthStrength,
   defaultLipSyncSensitivity,
@@ -19,7 +20,9 @@ import {
 // it now compounds with the per-model flip and every avatar faces backwards.
 // 3: adds the agentBus section. Nothing to migrate — an older file simply has
 // no section, and an absent one means the bus is off.
-export const SETTINGS_VERSION = 3;
+// 4: adds voiceActivity settings and light brightness/saturation controls, and
+// lifts the legacy 0.7 default light intensity to 1.0 for VRoid-matched lighting.
+export const SETTINGS_VERSION = 4;
 export const LOCAL_SETTINGS_KEY = 'avatar.config.yaml';
 
 /** @returns {{ mode: 'default' | 'custom', path: string | null }} */
@@ -53,6 +56,8 @@ export function createDefaultUserSettings() {
       intensity: defaultLight.intensity,
       color: defaultLight.color,
       position: [...defaultLight.position],
+      brightness: defaultLight.brightness,
+      saturation: defaultLight.saturation,
     },
     avatarTransform: {
       position: [...defaultAvatar.position],
@@ -67,6 +72,7 @@ export function createDefaultUserSettings() {
     directories: createDefaultDirectories(),
     motionDeck: createEmptyDeck(),
     agentBus: createDefaultAgentBus(),
+    voiceActivity: createDefaultVoiceActivity(),
   };
 }
 
@@ -191,9 +197,14 @@ export function normalizeUserSettings(raw) {
       fov: asNumber(cameraRaw.fov, defaults.camera.fov),
     },
     light: {
-      intensity: asNumber(lightRaw.intensity, defaults.light.intensity),
+      intensity:
+        Number(data.version) < 4 && asNumber(lightRaw.intensity, defaultLight.intensity) === 0.7
+          ? defaults.light.intensity
+          : asNumber(lightRaw.intensity, defaults.light.intensity),
       color: asString(lightRaw.color, defaults.light.color),
       position: asNumberArray(lightRaw.position, defaults.light.position),
+      brightness: Math.min(1.5, Math.max(0.5, asNumber(lightRaw.brightness, defaults.light.brightness))),
+      saturation: Math.min(1.5, Math.max(0.5, asNumber(lightRaw.saturation, defaults.light.saturation))),
     },
     avatarTransform: {
       position: asNumberArray(avatarRaw.position, defaults.avatarTransform.position),
@@ -216,6 +227,7 @@ export function normalizeUserSettings(raw) {
     // catalog. See src/motion-deck/motionDeck.js.
     motionDeck: normalizeMotionDeck(data.motionDeck),
     agentBus: normalizeAgentBus(data.agentBus),
+    voiceActivity: normalizeVoiceActivity(data.voiceActivity),
   };
 }
 
@@ -245,5 +257,6 @@ export function snapshotUserSettings(state) {
     directories: state.directories,
     motionDeck: state.motionDeck,
     agentBus: state.agentBus,
+    voiceActivity: state.voiceActivity,
   });
 }

@@ -14,6 +14,8 @@
  * @property {AnimationSource} source
  * @property {AnimationPlayback} [playback]
  * @property {string} [vrmaUrl]
+ * @property {string} [fileName]
+ * @property {boolean} [library]
  * @property {string[]} [intro]
  * @property {string[]} [sequence]
  * @property {string} [description]
@@ -49,10 +51,9 @@ export function getAnimationById(id, catalog) {
 /**
  * Exact lookup, for callers that must know when a query misses — unlike
  * `getAnimationById`, which falls back on purpose and so would answer a typo
- * with the catalog's first clip. Ids beat labels, so a custom folder cannot
- * shadow one.
+ * with the catalog's first clip. Ids beat labels, which beat filenames.
  * @param {AnimationEntry[]} catalog
- * @param {unknown} query id, or label (trimmed, case-insensitive)
+ * @param {unknown} query id, label, or filename/stem (trimmed, case-insensitive)
  * @returns {AnimationEntry | null}
  */
 export function findAnimation(catalog, query) {
@@ -65,10 +66,18 @@ export function findAnimation(catalog, query) {
   if (byId) return byId;
 
   const folded = trimmed.toLowerCase();
+  const byLabel = catalog.find(
+    (entry) => typeof entry.label === 'string' && entry.label.trim().toLowerCase() === folded,
+  );
+  if (byLabel) return byLabel;
+
+  const queryStem = folded.replace(/\.vrma$/i, '');
   return (
-    catalog.find(
-      (entry) => typeof entry.label === 'string' && entry.label.trim().toLowerCase() === folded,
-    ) ?? null
+    catalog.find((entry) => {
+      if (typeof entry.fileName !== 'string') return false;
+      const fileLower = entry.fileName.trim().toLowerCase();
+      return fileLower === folded || fileLower.replace(/\.vrma$/i, '') === queryStem;
+    }) ?? null
   );
 }
 

@@ -157,6 +157,28 @@ export function CameraPanel({
           />
           <span>{light.color}</span>
         </div>
+        <SliderRow
+          label="Brightness"
+          min={0.5}
+          max={1.5}
+          step={0.05}
+          value={light.brightness ?? defaultLight.brightness}
+          onChange={(value) => setLight((current) => ({ ...current, brightness: value }))}
+          onDoubleClick={() =>
+            setLight((current) => ({ ...current, brightness: defaultLight.brightness }))
+          }
+        />
+        <SliderRow
+          label="Saturation"
+          min={0.5}
+          max={1.5}
+          step={0.05}
+          value={light.saturation ?? defaultLight.saturation}
+          onChange={(value) => setLight((current) => ({ ...current, saturation: value }))}
+          onDoubleClick={() =>
+            setLight((current) => ({ ...current, saturation: defaultLight.saturation }))
+          }
+        />
         <div className="panel-actions">
           <button type="button" className="panel-button" onClick={() => setLight({ ...defaultLight })}>
             Reset Light

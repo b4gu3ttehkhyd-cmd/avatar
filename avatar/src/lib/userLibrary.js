@@ -6,12 +6,40 @@ const customEnvGlow = {
   highlight: 'rgba(255, 255, 255, 0.12)',
 };
 
+export const LIBRARY_URL_PREFIX = 'library:';
+
 /**
  * @param {string} mime
  * @param {ArrayBuffer} buffer
  */
 function toBlobUrl(mime, buffer) {
   return URL.createObjectURL(new Blob([buffer], { type: mime }));
+}
+
+/**
+ * @param {unknown} value
+ * @returns {string | null}
+ */
+export function parseLibraryUrl(value) {
+  if (typeof value !== 'string' || !value.startsWith(LIBRARY_URL_PREFIX)) return null;
+  const id = value.slice(LIBRARY_URL_PREFIX.length);
+  return id.length > 0 ? id : null;
+}
+
+/**
+ * Read a single library file on demand and mint a short-lived blob URL.
+ * Callers must revoke the returned URL as soon as parsing finishes so raw file
+ * bytes do not stay pinned in renderer memory.
+ *
+ * @param {string} id
+ * @param {string} [mime]
+ * @returns {Promise<string | null>}
+ */
+export async function loadLibraryBlobUrl(id, mime = 'model/gltf-binary') {
+  const api = getLibraryApi();
+  if (!api) return null;
+  const buffer = await api.readFile(id);
+  return toBlobUrl(mime, buffer);
 }
 
 /**
@@ -25,7 +53,8 @@ export function imageMime(fileName) {
 }
 
 /**
- * Load `.vrm` entries from a user folder into AvatarEntry-shaped objects with blob URLs.
+ * Scan `.vrm` entries from a user folder without reading file bytes into RAM.
+ * Only the active avatar (or a thumbnail render) reads its bytes on demand.
  * @param {string} dirPath
  * @returns {Promise<{ avatars: object[], error: string | null }>}
  */
@@ -39,24 +68,19 @@ export async function loadLibraryAvatars(dirPath) {
       return { avatars: [], error: 'Avatar folder not found. Reset Directories or pick a new folder.' };
     }
     const scanned = await api.scanAvatars(dirPath);
-    const avatars = [];
-    for (const [index, entry] of scanned.entries()) {
-      const buffer = await api.readFile(entry.id);
-      const blobUrl = toBlobUrl('model/gltf-binary', buffer);
-      avatars.push({
-        id: entry.id,
-        label: entry.label,
-        index,
-        skins: [
-          {
-            id: 'default',
-            label: 'Default',
-            file: entry.fileName,
-            path: blobUrl,
-          },
-        ],
-      });
-    }
+    const avatars = scanned.map((entry, index) => ({
+      id: entry.id,
+      label: entry.label,
+      index,
+      skins: [
+        {
+          id: 'default',
+          label: 'Default',
+          file: entry.fileName,
+          path: `${LIBRARY_URL_PREFIX}${entry.id}`,
+        },
+      ],
+    }));
     return { avatars, error: null };
   } catch (error) {
     return {
@@ -67,9 +91,8 @@ export async function loadLibraryAvatars(dirPath) {
 }
 
 /**
- * Load `.vrma` entries from a user folder into AnimationEntry-shaped objects.
- * These replace the bundled catalog outright, so every entry has to stand on its
- * own as a selectable, looping clip.
+ * Scan `.vrma` entries from a user folder into AnimationEntry-shaped objects
+ * without eagerly pinning every file as a blob URL in renderer memory.
  * @param {string} dirPath
  * @returns {Promise<{ animations: object[], error: string | null, notice?: string }>}
  */
@@ -86,56 +109,17 @@ export async function loadLibraryAnimations(dirPath) {
       };
     }
     const scanned = await api.scanAnimations(dirPath);
-    const animations = [];
-    let skipped = 0;
-    try {
-      for (const entry of scanned) {
-        let buffer;
-        try {
-          buffer = await api.readFile(entry.id);
-        } catch {
-          // The scan already stat'd this file, so it only fails here if it went
-          // away in between — not a reason to lose the rest of the folder.
-          skipped += 1;
-          continue;
-        }
-        // .vrma is a glTF binary container, same as .vrm.
-        const blobUrl = toBlobUrl('model/gltf-binary', buffer);
-        animations.push({
-          id: entry.id,
-          label: entry.label,
-          source: 'vrma',
-          playback: 'loop',
-          vrmaUrl: blobUrl,
-          group: 'Custom',
-          selectable: true,
-        });
-      }
-    } catch (error) {
-      // Bailing out with a partial list would drop the only references to the
-      // urls already minted in this loop.
-      revokeAnimationBlobUrls(animations);
-      throw error;
-    }
-
-    if (skipped > 0 && animations.length === 0) {
-      // Distinct from an empty folder: the clips are there, we just cannot read
-      // them. Saying "no .vrma files" here would state the opposite.
-      return {
-        animations: [],
-        error: `Could not read any of the ${skipped} .vrma ${
-          skipped === 1 ? 'file' : 'files'
-        } in that folder. Keeping the default animation list.`,
-      };
-    }
-    if (skipped > 0) {
-      return {
-        animations,
-        error: null,
-        // Must name the kind: the Directories notice self-clears by keyword.
-        notice: `Skipped ${skipped} unreadable animation ${skipped === 1 ? 'file' : 'files'}.`,
-      };
-    }
+    const animations = scanned.map((entry) => ({
+      id: entry.id,
+      label: entry.label,
+      fileName: entry.fileName,
+      library: true,
+      source: 'vrma',
+      playback: 'loop',
+      vrmaUrl: `${LIBRARY_URL_PREFIX}${entry.id}`,
+      group: 'Custom',
+      selectable: true,
+    }));
     return { animations, error: null };
   } catch (error) {
     return {
