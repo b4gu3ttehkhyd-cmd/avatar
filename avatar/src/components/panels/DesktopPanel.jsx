@@ -15,7 +15,12 @@ const SNAP_CELLS = [
   { id: 'bottom-right', label: 'Bottom right' },
 ];
 
-export function DesktopPanel({ overlayMode, onOverlayModeToggle }) {
+export function DesktopPanel({
+  overlayMode,
+  onOverlayModeToggle,
+  clickThrough = true,
+  onClickThroughToggle,
+}) {
   const desktop = getDesktopApi();
   const [selectedSnap, setSelectedSnap] = useState(null);
 
@@ -42,7 +47,9 @@ export function DesktopPanel({ overlayMode, onOverlayModeToggle }) {
       </div>
 
       <p className="panel-note panel-note--compact">
-        Drag the glass bar to move. Pin/layers on the bar toggles overlay mode.
+        {overlayMode && clickThrough
+          ? 'Clicks pass through the avatar. Use the bottom glass bar to drag, scale, or open menus.'
+          : 'Drag the window to move. Pin/layers on the bar toggles overlay mode.'}
       </p>
 
       <div className="desktop-toggle-row">
@@ -54,6 +61,18 @@ export function DesktopPanel({ overlayMode, onOverlayModeToggle }) {
           onChange={() => onOverlayModeToggle()}
         />
       </div>
+
+      {overlayMode && onClickThroughToggle && (
+        <div className="desktop-toggle-row">
+          <span className="settings-section-title">Click-through</span>
+          <input
+            type="checkbox"
+            className="panel-checkbox"
+            checked={clickThrough}
+            onChange={() => onClickThroughToggle()}
+          />
+        </div>
+      )}
 
       <div className="panel-divider" />
 

@@ -29,6 +29,18 @@ html.vox-desktop .avatar-hover-area {
   cursor: grab;
 }
 
+html.vox-desktop.vox-desktop-click-through .avatar-hover-area {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  cursor: default;
+}
+
+html.vox-desktop.vox-desktop-click-through .avatar-glass-bar {
+  -webkit-app-region: drag;
+  app-region: drag;
+  cursor: grab;
+}
+
 html.vox-desktop.vox-desktop-windowed,
 html.vox-desktop.vox-desktop-windowed body {
   background: #ebe3fa !important;

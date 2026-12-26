@@ -465,10 +465,12 @@ function applyOverlayMode(enabled) {
     mainWindow.setAlwaysOnTop(true, 'screen-saver');
     mainWindow.setBackgroundColor('#00000000');
     mainWindow.setHasShadow(true);
+    mainWindow.setIgnoreMouseEvents(true, { forward: true });
   } else {
     mainWindow.setAlwaysOnTop(false);
     mainWindow.setBackgroundColor('#ebe3fa');
     mainWindow.setHasShadow(true);
+    mainWindow.setIgnoreMouseEvents(false);
   }
 }
 
@@ -760,6 +762,18 @@ ipcMain.handle('window:set-overlay-mode', (_event, enabled) => {
 });
 
 ipcMain.handle('window:get-overlay-mode', () => overlayMode);
+
+ipcMain.on('window:set-ignore-mouse-events', (event, ignore) => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.senderFrame !== mainWindow.webContents.mainFrame) {
+    return;
+  }
+  if (!overlayMode) {
+    mainWindow.setIgnoreMouseEvents(false);
+    return;
+  }
+  const shouldIgnore = Boolean(ignore);
+  mainWindow.setIgnoreMouseEvents(shouldIgnore, shouldIgnore ? { forward: true } : undefined);
+});
 
 ipcMain.handle('window:close', () => {
   mainWindow?.close();
